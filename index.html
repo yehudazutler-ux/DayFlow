@@ -698,10 +698,11 @@ async function upsertEvent(calId, dateStr, block){
   const searchData = await searchRes.json();
   const existing = (searchData.items||[])[0];
 
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const body = {
     summary: block.subject,
-    start: { dateTime: startISO },
-    end: { dateTime: endISO },
+    start: { dateTime: startISO, timeZone: tz },
+    end: { dateTime: endISO, timeZone: tz },
     extendedProperties: { private: { dfkey: privateKey, dftype: block.type||"", dftag: block.tag||"" } }
   };
 
