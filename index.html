@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DayFlow — Schedule Planner</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#181b22; --panel2:#20242e; --border:#2a2f3a;
+    --text:#e8eaed; --muted:#8b93a3; --accent:#5b8cff; --accent2:#3fd0a0;
+    --warn:#e0a13f; --danger:#e0563f;
+    color-scheme: dark;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);}
+  header{padding:16px 24px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
+  header h1{font-size:18px;margin:0;font-weight:600;letter-spacing:.3px;}
+  header h1 span{color:var(--accent);}
+  nav{display:flex;gap:6px;}
+  nav button{background:none;border:1px solid var(--border);color:var(--muted);padding:8px 14px;border-radius:6px;cursor:pointer;font-size:13px;}
+  nav button.active{background:var(--accent);color:#fff;border-color:var(--accent);}
+  main{padding:20px 24px;max-width:1200px;margin:0 auto;}
+  .view{display:none;}
+  .view.active{display:block;}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:16px;}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+  select,input,button.btn{background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:6px;font-size:13px;}
+  button.btn{cursor:pointer;}
+  button.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;}
+  button.btn.good{background:var(--accent2);border-color:var(--accent2);color:#04231a;font-weight:600;}
+  button.btn.danger{background:transparent;border-color:var(--danger);color:var(--danger);}
+  button.btn.small{padding:4px 8px;font-size:12px;}
+  table{width:100%;border-collapse:collapse;font-size:13px;}
+  th{text-align:left;color:var(--muted);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--border);}
+  td{padding:5px 8px;border-bottom:1px solid #1e222b;vertical-align:middle;}
+  td input, td select{width:100%;}
+  .weekgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-bottom:16px;}
+  .daycol{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:8px;min-height:60px;}
+  .daycol h3{margin:0 0 6px;font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.4px;}
+  .daycol select{width:100%;margin-bottom:6px;}
+  .pill{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600;margin-right:4px;margin-top:4px;}
+  .pill.learning{background:rgba(63,208,160,.15);color:var(--accent2);}
+  .pill.work{background:rgba(91,140,255,.15);color:var(--accent);}
+  .pill.other{background:rgba(139,147,163,.15);color:var(--muted);}
+  .stat{background:var(--panel2);border-radius:8px;padding:14px;text-align:center;flex:1;min-width:120px;}
+  .stat .num{font-size:24px;font-weight:700;}
+  .stat .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-top:2px;}
+  .muted{color:var(--muted);font-size:12px;}
+  .tag-row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #1e222b;font-size:13px;}
+  .bar-wrap{background:var(--panel2);border-radius:4px;height:8px;flex:1;margin:0 10px;overflow:hidden;}
+  .bar{background:var(--accent2);height:100%;}
+  h2{font-size:16px;margin:0 0 12px;}
+  .field{display:flex;flex-direction:column;gap:4px;}
+  .field label{font-size:11px;color:var(--muted);}
+  .day-header-row{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-bottom:4px;}
+  .day-header-row div{font-size:11px;color:var(--muted);text-align:center;text-transform:uppercase;}
+  #toast{position:fixed;bottom:20px;right:20px;background:var(--panel2);border:1px solid var(--border);padding:10px 16px;border-radius:8px;font-size:13px;display:none;}
+  a{color:var(--accent);}
+  .cell-ok{color:var(--accent2);font-weight:600;}
+  .cell-under{color:var(--danger);}
+  .cell-na{color:var(--muted);}
+  .legend{display:flex;gap:16px;margin-top:10px;font-size:11px;color:var(--muted);}
+  .legend span{display:inline-flex;align-items:center;gap:4px;}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;}
+</style>
+</head>
+<body>
+
+<datalist id="tagOptions"></datalist>
+
+<header>
+  <h1>Day<span>Flow</span></h1>
+  <nav>
+    <button data-view="week" class="active">Week Planner</button>
+    <button data-view="templates">Templates</button>
+    <button data-view="dashboard">Dashboard</button>
+    <button data-view="settings">Settings</button>
+  </nav>
+</header>
+
+<main>
+
+  <div class="view active" id="view-week">
+    <div class="card row" style="justify-content:space-between;">
+      <div class="row">
+        <label class="muted">Week of</label>
+        <input type="date" id="weekStart">
+        <button class="btn" id="loadWeekBtn">Load / Create Week</button>
+      </div>
+      <div class="row">
+        <button class="btn good" id="syncBtn">Sync Week to Google Calendar</button>
+        <span class="muted" id="syncStatus"></span>
+      </div>
+    </div>
+
+    <div class="day-header-row" id="dayHeaderRow"></div>
+    <div class="weekgrid" id="weekGrid"></div>
+
+    <div class="card" id="dayEditorCard" style="display:none;">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+        <h2 id="dayEditorTitle" style="margin:0;">Edit day</h2>
+        <div class="row">
+          <button class="btn small" id="addBlockBtn">+ Add Block</button>
+          <button class="btn small" id="closeEditorBtn">Close</button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th>Subject</th><th style="width:110px">Start</th><th style="width:110px">End</th><th style="width:110px">Type</th><th style="width:200px">Learning Tag</th><th style="width:40px"></th></tr></thead>
+        <tbody id="blockRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="view" id="view-templates">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+        <h2 style="margin:0;">Day Templates</h2>
+        <div class="row">
+          <select id="templateSelect"></select>
+          <button class="btn" id="newTemplateBtn">+ New Template</button>
+          <button class="btn" id="duplicateTemplateBtn">Duplicate</button>
+          <button class="btn danger" id="deleteTemplateBtn">Delete</button>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th>Subject</th><th style="width:110px">Start</th><th style="width:110px">End</th><th style="width:110px">Type</th><th style="width:200px">Learning Tag</th><th style="width:40px"></th></tr></thead>
+        <tbody id="templateRows"></tbody>
+      </table>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn small" id="addTemplateBlockBtn">+ Add Block</button>
+        <span class="muted">Edits save automatically. Assign this template to any day in Week Planner.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="view" id="view-dashboard">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <h2 style="margin:0;">Dashboard</h2>
+        <select id="dashRange">
+          <option value="week">This Week</option>
+          <option value="all">All Saved Weeks</option>
+        </select>
+      </div>
+      <div class="row" style="margin-top:14px;">
+        <div class="stat"><div class="num" id="statLearning">0h</div><div class="lbl">Learning</div></div>
+        <div class="stat"><div class="num" id="statWork">0h</div><div class="lbl">Work</div></div>
+        <div class="stat"><div class="num" id="statOther">0h</div><div class="lbl">Other / Personal</div></div>
+        <div class="stat"><div class="num" id="statSleep">0h</div><div class="lbl">Sleep</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Learning Breakdown by Topic (Total)</h2>
+      <div id="learningBreakdown"></div>
+    </div>
+    <div class="card">
+      <h2>Learning by Category — Daily &amp; Weekly vs. Target</h2>
+      <p class="muted" style="margin-top:-6px;">Reflects the week currently loaded in Week Planner. Daily-target categories are checked each day; weekly-target categories are checked against the week total.</p>
+      <div style="overflow-x:auto;">
+        <table id="categoryMatrixTable">
+          <thead><tr id="categoryMatrixHeader"></tr></thead>
+          <tbody id="categoryMatrixBody"></tbody>
+          <tfoot><tr id="categoryMatrixFooter" style="font-weight:600;"></tr></tfoot>
+        </table>
+      </div>
+      <div class="legend">
+        <span><span class="dot" style="background:var(--accent2);"></span> meets target</span>
+        <span><span class="dot" style="background:var(--danger);"></span> under target</span>
+        <span><span class="dot" style="background:var(--muted);"></span> not applicable (daily cell for a weekly-target category)</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>By Day</h2>
+      <table>
+        <thead><tr><th>Day</th><th>Template</th><th>Learning</th><th>Work</th></tr></thead>
+        <tbody id="dayBreakdown"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="view" id="view-settings">
+    <div class="card">
+      <h2>Google Calendar Sync</h2>
+      <p class="muted">DayFlow talks to Google Calendar directly from your browser — no server, no CSV. One-time setup:</p>
+      <ol class="muted" style="line-height:1.8;">
+        <li>Go to <a href="https://console.cloud.google.com/apis/credentials" target="_blank">Google Cloud Console → Credentials</a>, create an OAuth Client ID of type "Web application".</li>
+        <li>Add this page's URL (wherever you deploy it, e.g. your Netlify URL) under "Authorized JavaScript origins".</li>
+        <li>Enable the "Google Calendar API" for that project.</li>
+        <li>Paste the Client ID below.</li>
+      </ol>
+      <div class="field" style="max-width:500px;">
+        <label>Google OAuth Client ID</label>
+        <input type="text" id="clientIdInput" placeholder="xxxxxxxx.apps.googleusercontent.com">
+      </div>
+      <div class="field" style="max-width:500px;margin-top:10px;">
+        <label>Target Calendar Name (exact name of your Google Calendar)</label>
+        <input type="text" id="calNameInput" placeholder="Schedule">
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <button class="btn primary" id="saveSettingsBtn">Save Settings</button>
+        <button class="btn" id="connectGoogleBtn">Connect Google Account</button>
+        <span class="muted" id="connectStatus"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Data</h2>
+      <div class="row">
+        <button class="btn" id="exportDataBtn">Export All Data (backup)</button>
+        <button class="btn" id="importDataBtn">Import Data</button>
+        <input type="file" id="importFile" style="display:none;">
+      </div>
+    </div>
+  </div>
+
+</main>
+<div id="toast"></div>
+
+<script>
+const DB_KEY = "dayflow_db";
+const DAY_NAMES = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+
+const TAG_TARGETS = {
+  "Chovos Halevavos": {min:15, freq:"daily"},
+  "Gemara": {min:120, freq:"daily"},
+  "Chumash": {min:30, freq:"daily"},
+  "Mussar": {min:15, freq:"daily"},
+  "Navi": {min:15, freq:"daily"},
+  "Halacha": {min:15, freq:"daily"},
+  "Mishnayos": {min:5, freq:"daily"},
+  "Sh'arim Betefillah": {min:5, freq:"daily"},
+  "Bayam Darkecha Inyana Dyoma": {min:30, freq:"weekly"},
+  "Bayam Darkecha Shabbos": {min:30, freq:"weekly"},
+  "Bayam Darkecha Darchei Avoda L'mayseh": {min:30, freq:"weekly"},
+  "Inyana Dyoma": {min:30, freq:"weekly"}
+};
+const TAG_LIST = Object.keys(TAG_TARGETS);
+
+const SEED_TEMPLATES = {"Sunday": [{"subject": "Wake Up", "start": "05:30", "end": "05:45", "type": "other", "tag": ""}, {"subject": "Learn Chumash", "start": "06:00", "end": "06:30", "type": "learning", "tag": "Chumash"}, {"subject": "Learn Sh'arim Betefillah", "start": "06:30", "end": "06:35", "type": "learning", "tag": "Sh'arim Betefillah"}, {"subject": "Nishmas / Tehillim", "start": "06:35", "end": "06:45", "type": "other", "tag": ""}, {"subject": "Daven", "start": "06:45", "end": "07:45", "type": "other", "tag": ""}, {"subject": "Gym", "start": "08:00", "end": "09:15", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "09:30", "end": "10:30", "type": "learning", "tag": "Gemara"}, {"subject": "Learn Mussar", "start": "10:30", "end": "10:45", "type": "learning", "tag": "Mussar"}, {"subject": "Learn Halacha", "start": "10:45", "end": "11:00", "type": "learning", "tag": "Halacha"}, {"subject": "Learn Mishnayos", "start": "11:00", "end": "11:05", "type": "learning", "tag": "Mishnayos"}, {"subject": "Get dressed / Family Time / learning", "start": "11:05", "end": "20:00", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "20:00", "end": "21:00", "type": "learning", "tag": "Gemara"}, {"subject": "Learn Chovos Halevavos", "start": "21:00", "end": "21:15", "type": "learning", "tag": "Chovos Halevavos"}, {"subject": "Chill", "start": "21:15", "end": "23:00", "type": "other", "tag": ""}, {"subject": "Sleep", "start": "23:00", "end": "05:00", "type": "sleep", "tag": ""}], "1st Day Riverlight": [{"subject": "Wake Up", "start": "05:00", "end": "05:15", "type": "other", "tag": ""}, {"subject": "Daven", "start": "05:15", "end": "06:00", "type": "other", "tag": ""}, {"subject": "Learn Mussar", "start": "06:00", "end": "06:15", "type": "learning", "tag": "Mussar"}, {"subject": "Learn Mishnayos", "start": "06:15", "end": "06:20", "type": "learning", "tag": "Mishnayos"}, {"subject": "Learn Sh'arim Betefillah", "start": "06:20", "end": "06:25", "type": "learning", "tag": "Sh'arim Betefillah"}, {"subject": "Travel", "start": "06:25", "end": "07:30", "type": "other", "tag": ""}, {"subject": "Work", "start": "07:30", "end": "08:30", "type": "work", "tag": ""}, {"subject": "Learn Bayam Darkecha Darchei Avoda L'mayseh", "start": "08:30", "end": "09:00", "type": "learning", "tag": "Bayam Darkecha Darchei Avoda L'mayseh"}, {"subject": "Learn Chumash", "start": "09:00", "end": "09:30", "type": "learning", "tag": "Chumash"}, {"subject": "Learn Halacha", "start": "09:30", "end": "09:45", "type": "learning", "tag": "Halacha"}, {"subject": "Surplus", "start": "09:45", "end": "11:00", "type": "other", "tag": ""}, {"subject": "Learn Navi", "start": "11:00", "end": "11:15", "type": "learning", "tag": "Navi"}, {"subject": "Work", "start": "11:15", "end": "12:10", "type": "work", "tag": ""}, {"subject": "Drive Riverlight", "start": "12:10", "end": "13:00", "type": "other", "tag": ""}, {"subject": "Work", "start": "13:00", "end": "18:00", "type": "work", "tag": ""}, {"subject": "Learn Gemara", "start": "18:00", "end": "20:00", "type": "learning", "tag": "Gemara"}, {"subject": "Work", "start": "20:00", "end": "20:30", "type": "work", "tag": ""}, {"subject": "Eat", "start": "20:30", "end": "21:00", "type": "other", "tag": ""}, {"subject": "Daven", "start": "21:00", "end": "22:30", "type": "other", "tag": ""}, {"subject": "Learn Chovos Halevavos", "start": "22:30", "end": "22:45", "type": "learning", "tag": "Chovos Halevavos"}, {"subject": "Chill", "start": "22:45", "end": "23:45", "type": "other", "tag": ""}, {"subject": "Sleep", "start": "23:45", "end": "06:30", "type": "sleep", "tag": ""}], "1st Day Rochester": [{"subject": "Wake Up", "start": "05:00", "end": "05:15", "type": "other", "tag": ""}, {"subject": "Daven", "start": "05:15", "end": "06:00", "type": "other", "tag": ""}, {"subject": "Learn Mussar", "start": "06:00", "end": "06:15", "type": "learning", "tag": "Mussar"}, {"subject": "Learn Mishnayos", "start": "06:15", "end": "06:20", "type": "learning", "tag": "Mishnayos"}, {"subject": "Learn Sh'arim Betefillah", "start": "06:20", "end": "06:25", "type": "learning", "tag": "Sh'arim Betefillah"}, {"subject": "Travel", "start": "06:25", "end": "07:30", "type": "other", "tag": ""}, {"subject": "Work", "start": "07:30", "end": "08:30", "type": "work", "tag": ""}, {"subject": "Learn Bayam Darkecha Darchei Avoda L'mayseh", "start": "08:30", "end": "09:00", "type": "learning", "tag": "Bayam Darkecha Darchei Avoda L'mayseh"}, {"subject": "Learn Chumash", "start": "09:00", "end": "09:30", "type": "learning", "tag": "Chumash"}, {"subject": "Learn Halacha", "start": "09:30", "end": "09:45", "type": "learning", "tag": "Halacha"}, {"subject": "Surplus", "start": "09:45", "end": "11:00", "type": "other", "tag": ""}, {"subject": "Learn Navi", "start": "12:00", "end": "12:15", "type": "learning", "tag": "Navi"}, {"subject": "Drive Rochester", "start": "12:15", "end": "13:30", "type": "other", "tag": ""}, {"subject": "Work", "start": "13:30", "end": "18:00", "type": "work", "tag": ""}, {"subject": "Drive from Rochester/Learn with Jacob", "start": "18:00", "end": "20:00", "type": "other", "tag": ""}, {"subject": "Work", "start": "20:00", "end": "20:30", "type": "work", "tag": ""}, {"subject": "Eat", "start": "20:30", "end": "21:00", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "21:00", "end": "22:30", "type": "learning", "tag": "Gemara"}, {"subject": "Learn Chovos Halevavos", "start": "22:30", "end": "22:45", "type": "learning", "tag": "Chovos Halevavos"}, {"subject": "Chill", "start": "22:45", "end": "23:45", "type": "other", "tag": ""}, {"subject": "Sleep", "start": "23:45", "end": "06:30", "type": "sleep", "tag": ""}], "2nd Day Rochester": [{"subject": "Wake Up", "start": "06:30", "end": "06:45", "type": "other", "tag": ""}, {"subject": "Gym", "start": "07:00", "end": "08:00", "type": "other", "tag": ""}, {"subject": "Shower", "start": "08:00", "end": "09:00", "type": "other", "tag": ""}, {"subject": "Daven", "start": "09:30", "end": "10:15", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "10:15", "end": "11:15", "type": "learning", "tag": "Gemara"}, {"subject": "Learn Navi", "start": "11:30", "end": "11:45", "type": "learning", "tag": "Navi"}, {"subject": "Work", "start": "11:45", "end": "12:40", "type": "work", "tag": ""}, {"subject": "Drive Rochester", "start": "12:40", "end": "13:30", "type": "other", "tag": ""}, {"subject": "Work", "start": "13:30", "end": "18:00", "type": "work", "tag": ""}, {"subject": "Drive from Rochester/Learn with Jacob", "start": "18:00", "end": "20:00", "type": "other", "tag": ""}, {"subject": "Eat/Learn with Tatty", "start": "20:00", "end": "21:00", "type": "other", "tag": ""}, {"subject": "Learn Chumash", "start": "21:00", "end": "21:30", "type": "learning", "tag": "Chumash"}, {"subject": "Learn Mussar", "start": "21:30", "end": "21:45", "type": "learning", "tag": "Mussar"}, {"subject": "Learn Halacha", "start": "21:45", "end": "22:00", "type": "learning", "tag": "Halacha"}, {"subject": "Learn Mishnayos", "start": "22:00", "end": "22:05", "type": "learning", "tag": "Mishnayos"}, {"subject": "Daven / Sh'arim Betefillah", "start": "22:05", "end": "22:30", "type": "other", "tag": ""}, {"subject": "Learn Chovos Halevavos", "start": "22:30", "end": "22:45", "type": "learning", "tag": "Chovos Halevavos"}, {"subject": "Chill", "start": "22:45", "end": "23:45", "type": "other", "tag": ""}, {"subject": "Sleep", "start": "23:45", "end": "06:30", "type": "sleep", "tag": ""}], "2nd Day Riverlight": [{"subject": "Wake Up", "start": "06:30", "end": "06:45", "type": "other", "tag": ""}, {"subject": "Gym", "start": "07:00", "end": "08:00", "type": "other", "tag": ""}, {"subject": "Shower", "start": "08:00", "end": "09:00", "type": "other", "tag": ""}, {"subject": "Daven", "start": "09:30", "end": "10:15", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "10:15", "end": "11:15", "type": "learning", "tag": "Gemara"}, {"subject": "Learn Navi", "start": "11:30", "end": "11:45", "type": "learning", "tag": "Navi"}, {"subject": "Drive Riverlight", "start": "11:45", "end": "13:30", "type": "other", "tag": ""}, {"subject": "Work", "start": "13:30", "end": "18:00", "type": "work", "tag": ""}, {"subject": "Learn Gemara", "start": "18:00", "end": "19:00", "type": "learning", "tag": "Gemara"}, {"subject": "Drive from Riverlight", "start": "19:00", "end": "20:00", "type": "other", "tag": ""}, {"subject": "Eat/Learn with Tatty", "start": "20:00", "end": "21:00", "type": "other", "tag": ""}, {"subject": "Learn Chumash", "start": "21:00", "end": "21:30", "type": "learning", "tag": "Chumash"}, {"subject": "Learn Mussar", "start": "21:30", "end": "21:45", "type": "learning", "tag": "Mussar"}, {"subject": "Learn Halacha", "start": "21:45", "end": "22:00", "type": "learning", "tag": "Halacha"}, {"subject": "Learn Mishnayos", "start": "22:00", "end": "22:05", "type": "learning", "tag": "Mishnayos"}, {"subject": "Daven / Sh'arim Betefillah", "start": "22:05", "end": "22:30", "type": "other", "tag": ""}, {"subject": "Learn Chovos Halevavos", "start": "22:30", "end": "22:45", "type": "learning", "tag": "Chovos Halevavos"}, {"subject": "Chill", "start": "22:45", "end": "23:45", "type": "other", "tag": ""}, {"subject": "Sleep", "start": "23:45", "end": "06:30", "type": "sleep", "tag": ""}], "3rd Day Hopkins": [{"subject": "Wake Up", "start": "06:30", "end": "06:45", "type": "other", "tag": ""}, {"subject": "Gym", "start": "07:00", "end": "08:00", "type": "other", "tag": ""}, {"subject": "Shower", "start": "08:00", "end": "09:00", "type": "other", "tag": ""}, {"subject": "Daven", "start": "09:30", "end": "10:15", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "10:15", "end": "11:15", "type": "learning", "tag": "Gemara"}, {"subject": "Work", "start": "11:15", "end": "15:00", "type": "work", "tag": ""}, {"subject": "Travel", "start": "15:00", "end": "16:30", "type": "other", "tag": ""}, {"subject": "Work", "start": "16:30", "end": "18:00", "type": "work", "tag": ""}, {"subject": "Learn Bayam Darkecha Inyana Dyoma", "start": "18:00", "end": "18:30", "type": "learning", "tag": "Bayam Darkecha Inyana Dyoma"}, {"subject": "Learn Chumash", "start": "18:30", "end": "19:00", "type": "learning", "tag": "Chumash"}, {"subject": "Learn Navi", "start": "19:00", "end": "19:15", "type": "learning", "tag": "Navi"}, {"subject": "Travel", "start": "19:15", "end": "20:00", "type": "other", "tag": ""}, {"subject": "Time with Ariella", "start": "20:00", "end": "21:00", "type": "other", "tag": ""}, {"subject": "Learn Mussar", "start": "21:00", "end": "21:15", "type": "learning", "tag": "Mussar"}, {"subject": "Learn Halacha", "start": "21:15", "end": "21:30", "type": "learning", "tag": "Halacha"}, {"subject": "Learn Mishnayos", "start": "21:30", "end": "21:35", "type": "learning", "tag": "Mishnayos"}, {"subject": "Sh'arim Betefillah", "start": "21:35", "end": "22:00", "type": "other", "tag": ""}, {"subject": "Learn Chovos Halevavos", "start": "22:00", "end": "22:15", "type": "learning", "tag": "Chovos Halevavos"}, {"subject": "Chill", "start": "22:15", "end": "23:00", "type": "other", "tag": ""}, {"subject": "Sleep", "start": "23:00", "end": "05:30", "type": "sleep", "tag": ""}], "Home Day": [{"subject": "Wake Up", "start": "05:30", "end": "05:45", "type": "other", "tag": ""}, {"subject": "Learn Chumash", "start": "06:00", "end": "06:25", "type": "learning", "tag": "Chumash"}, {"subject": "Learn Sh'arim Betefillah", "start": "06:25", "end": "06:30", "type": "learning", "tag": "Sh'arim Betefillah"}, {"subject": "Daven", "start": "06:30", "end": "07:15", "type": "other", "tag": ""}, {"subject": "Gym", "start": "07:30", "end": "08:30", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "08:45", "end": "10:25", "type": "learning", "tag": "Gemara"}, {"subject": "Learn Mussar", "start": "10:25", "end": "10:40", "type": "learning", "tag": "Mussar"}, {"subject": "Learn Mishnayos", "start": "10:40", "end": "10:45", "type": "learning", "tag": "Mishnayos"}, {"subject": "Work", "start": "11:00", "end": "17:00", "type": "work", "tag": ""}, {"subject": "Time with kids", "start": "17:00", "end": "20:00", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "20:00", "end": "20:20", "type": "learning", "tag": "Gemara"}, {"subject": "Learn Halacha", "start": "20:20", "end": "20:35", "type": "learning", "tag": "Halacha"}, {"subject": "Surplus", "start": "20:35", "end": "21:00", "type": "other", "tag": ""}, {"subject": "Learn Chovos Halevavos", "start": "21:00", "end": "21:15", "type": "learning", "tag": "Chovos Halevavos"}, {"subject": "Chill", "start": "21:15", "end": "23:00", "type": "other", "tag": ""}, {"subject": "Sleep", "start": "23:00", "end": "05:30", "type": "sleep", "tag": ""}], "Country Monday": [{"subject": "Wake Up", "start": "05:30", "end": "05:45", "type": "other", "tag": ""}, {"subject": "Learn Chumash", "start": "06:00", "end": "06:30", "type": "learning", "tag": "Chumash"}, {"subject": "Daven", "start": "06:30", "end": "07:30", "type": "other", "tag": ""}, {"subject": "Gym", "start": "07:30", "end": "09:30", "type": "other", "tag": ""}, {"subject": "Time with Kids", "start": "09:30", "end": "10:00", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "10:00", "end": "11:00", "type": "learning", "tag": "Gemara"}, {"subject": "Drive Home", "start": "11:00", "end": "13:00", "type": "other", "tag": ""}, {"subject": "Work", "start": "13:00", "end": "19:00", "type": "work", "tag": ""}, {"subject": "Eat/Chill", "start": "19:00", "end": "21:00", "type": "other", "tag": ""}, {"subject": "Learn", "start": "21:00", "end": "22:00", "type": "other", "tag": ""}, {"subject": "Learn Chovos Halevavos", "start": "22:00", "end": "22:15", "type": "learning", "tag": "Chovos Halevavos"}, {"subject": "Chill", "start": "22:15", "end": "23:00", "type": "other", "tag": ""}, {"subject": "Sleep", "start": "23:00", "end": "05:30", "type": "sleep", "tag": ""}], "Country Friday": [{"subject": "Wake Up", "start": "05:30", "end": "05:45", "type": "other", "tag": ""}, {"subject": "Learn Chumash", "start": "06:00", "end": "06:30", "type": "learning", "tag": "Chumash"}, {"subject": "Daven", "start": "06:30", "end": "07:30", "type": "other", "tag": ""}, {"subject": "Gym", "start": "07:30", "end": "09:30", "type": "other", "tag": ""}, {"subject": "Time with Kids", "start": "09:30", "end": "10:00", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "10:00", "end": "11:00", "type": "learning", "tag": "Gemara"}, {"subject": "Work", "start": "11:00", "end": "13:00", "type": "work", "tag": ""}, {"subject": "Learn/Prepare for Shabbos/Time with Kids", "start": "13:00", "end": "19:00", "type": "other", "tag": ""}, {"subject": "Daven", "start": "19:00", "end": "20:30", "type": "other", "tag": ""}, {"subject": "Eat/Time with Kids", "start": "20:30", "end": "22:30", "type": "other", "tag": ""}, {"subject": "Learn Chovos Halevavos", "start": "22:30", "end": "22:45", "type": "learning", "tag": "Chovos Halevavos"}, {"subject": "Chill", "start": "22:45", "end": "23:00", "type": "other", "tag": ""}, {"subject": "Sleep", "start": "23:00", "end": "06:30", "type": "sleep", "tag": ""}], "Friday": [{"subject": "Wake Up", "start": "05:30", "end": "05:45", "type": "other", "tag": ""}, {"subject": "Learn Chumash", "start": "06:00", "end": "06:25", "type": "learning", "tag": "Chumash"}, {"subject": "Learn Sh'arim Betefillah", "start": "06:25", "end": "06:30", "type": "learning", "tag": "Sh'arim Betefillah"}, {"subject": "Daven", "start": "06:30", "end": "07:15", "type": "other", "tag": ""}, {"subject": "Gym", "start": "07:30", "end": "08:30", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "08:45", "end": "10:25", "type": "learning", "tag": "Gemara"}, {"subject": "Learn Mussar", "start": "10:25", "end": "10:40", "type": "learning", "tag": "Mussar"}, {"subject": "Learn Mishnayos", "start": "10:40", "end": "10:45", "type": "learning", "tag": "Mishnayos"}, {"subject": "Work", "start": "11:00", "end": "13:00", "type": "work", "tag": ""}, {"subject": "Learn Halacha", "start": "13:00", "end": "13:15", "type": "learning", "tag": "Halacha"}, {"subject": "Time kids / Prepare Shabbos", "start": "13:15", "end": "19:00", "type": "other", "tag": ""}, {"subject": "Learn Chumash", "start": "19:00", "end": "19:05", "type": "learning", "tag": "Chumash"}, {"subject": "Daven", "start": "19:05", "end": "20:30", "type": "other", "tag": ""}, {"subject": "Eat/Time with Kids", "start": "20:30", "end": "22:30", "type": "other", "tag": ""}, {"subject": "Learn Chovos Halevavos", "start": "22:30", "end": "22:45", "type": "learning", "tag": "Chovos Halevavos"}, {"subject": "Chill", "start": "22:45", "end": "23:00", "type": "other", "tag": ""}, {"subject": "Sleep", "start": "23:00", "end": "06:30", "type": "sleep", "tag": ""}], "Shabbos": [{"subject": "Wake Up", "start": "06:30", "end": "06:45", "type": "other", "tag": ""}, {"subject": "Learn Gemara", "start": "06:45", "end": "08:15", "type": "learning", "tag": "Gemara"}, {"subject": "Learn Chumash", "start": "08:45", "end": "09:15", "type": "learning", "tag": "Chumash"}, {"subject": "Daven", "start": "09:15", "end": "11:00", "type": "other", "tag": ""}, {"subject": "Time with Kids/Bayam Darkecha/Surplus", "start": "11:00", "end": "18:00", "type": "other", "tag": ""}, {"subject": "Learn Mussar", "start": "18:00", "end": "18:15", "type": "learning", "tag": "Mussar"}, {"subject": "Daven / Sh'arim Betefillah", "start": "18:15", "end": "19:00", "type": "other", "tag": ""}, {"subject": "Daven/Learn Surplus/Time with Kids", "start": "19:00", "end": "20:00", "type": "other", "tag": ""}, {"subject": "Time with Kids", "start": "20:00", "end": "21:00", "type": "other", "tag": ""}, {"subject": "Learn Navi", "start": "21:00", "end": "21:15", "type": "learning", "tag": "Navi"}, {"subject": "Learn Halacha", "start": "21:15", "end": "21:30", "type": "learning", "tag": "Halacha"}, {"subject": "Learn Mishnayos", "start": "21:30", "end": "21:35", "type": "learning", "tag": "Mishnayos"}, {"subject": "Surplus", "start": "21:35", "end": "22:00", "type": "other", "tag": ""}, {"subject": "Learn Chovos Halevavos", "start": "22:00", "end": "22:15", "type": "learning", "tag": "Chovos Halevavos"}, {"subject": "Chill", "start": "22:15", "end": "23:00", "type": "other", "tag": ""}, {"subject": "Sleep", "start": "23:00", "end": "05:30", "type": "sleep", "tag": ""}]};
+
+function loadDB(){
+  let raw = localStorage.getItem(DB_KEY);
+  if(!raw){
+    const db = { templates: JSON.parse(JSON.stringify(SEED_TEMPLATES)), weeks: {}, settings:{ clientId:"", calendarName:"Schedule" } };
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+    return db;
+  }
+  const db = JSON.parse(raw);
+  for(const k in SEED_TEMPLATES){ if(!(k in db.templates)) db.templates[k] = SEED_TEMPLATES[k]; }
+  if(!db.settings) db.settings = { clientId:"", calendarName:"Schedule" };
+  return db;
+}
+function saveDB(db){ localStorage.setItem(DB_KEY, JSON.stringify(db)); }
+let DB = loadDB();
+
+document.getElementById("tagOptions").innerHTML = TAG_LIST.map(t=>`<option value="${t}">`).join("");
+
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.style.display = "block";
+  clearTimeout(t._h); t._h = setTimeout(()=> t.style.display="none", 2600);
+}
+
+function timeToMin(t){ const [h,m] = t.split(":").map(Number); return h*60+m; }
+function durationHrs(start,end){
+  let s = timeToMin(start), e = timeToMin(end);
+  if(e <= s) e += 24*60;
+  return (e-s)/60;
+}
+
+document.querySelectorAll("nav button").forEach(btn=>{
+  btn.addEventListener("click", ()=>{
+    document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active");
+    document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
+    document.getElementById("view-"+btn.dataset.view).classList.add("active");
+    if(btn.dataset.view === "templates") renderTemplateSelect();
+    if(btn.dataset.view === "dashboard") renderDashboard();
+    if(btn.dataset.view === "settings") renderSettings();
+  });
+});
+
+function mondayOf(dateStr){
+  const d = new Date(dateStr+"T00:00:00");
+  const day = d.getDay();
+  const sunday = new Date(d);
+  sunday.setDate(d.getDate() - day);
+  return sunday.toISOString().slice(0,10);
+}
+
+let currentWeekKey = null;
+
+function ensureWeek(weekKey){
+  if(!DB.weeks[weekKey]){
+    DB.weeks[weekKey] = { days: DAY_NAMES.map(()=>({templateName:"", blocks:[]})) };
+    saveDB(DB);
+  }
+  return DB.weeks[weekKey];
+}
+
+document.getElementById("weekStart").valueAsDate = new Date();
+document.getElementById("loadWeekBtn").addEventListener("click", ()=>{
+  const val = document.getElementById("weekStart").value;
+  if(!val) return toast("Pick a date first");
+  currentWeekKey = mondayOf(val);
+  renderWeek();
+});
+
+function renderWeek(){
+  if(!currentWeekKey){
+    const val = document.getElementById("weekStart").value || new Date().toISOString().slice(0,10);
+    currentWeekKey = mondayOf(val);
+  }
+  const week = ensureWeek(currentWeekKey);
+  const headerRow = document.getElementById("dayHeaderRow");
+  const grid = document.getElementById("weekGrid");
+  headerRow.innerHTML = "";
+  grid.innerHTML = "";
+  const startDate = new Date(currentWeekKey+"T00:00:00");
+
+  DAY_NAMES.forEach((dname, i)=>{
+    const d = new Date(startDate); d.setDate(startDate.getDate()+i);
+    const dateLabel = d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
+    const h = document.createElement("div");
+    h.textContent = dname.slice(0,3)+" "+dateLabel;
+    headerRow.appendChild(h);
+
+    const col = document.createElement("div");
+    col.className = "daycol";
+    const day = week.days[i];
+    const sel = document.createElement("select");
+    sel.innerHTML = '<option value="">— blank —</option>' + Object.keys(DB.templates).map(t=>`<option value="${t}" ${day.templateName===t?"selected":""}>${t}</option>`).join("");
+    sel.addEventListener("change", ()=>{
+      day.templateName = sel.value;
+      day.blocks = sel.value ? JSON.parse(JSON.stringify(DB.templates[sel.value])) : [];
+      saveDB(DB);
+      renderWeek();
+    });
+    col.appendChild(sel);
+
+    const summary = document.createElement("div");
+    const learnH = day.blocks.filter(b=>b.type==="learning").reduce((a,b)=>a+durationHrs(b.start,b.end),0);
+    const workH = day.blocks.filter(b=>b.type==="work").reduce((a,b)=>a+durationHrs(b.start,b.end),0);
+    summary.innerHTML = `<div class="muted">${day.blocks.length} blocks</div>
+      <div class="pill learning">${learnH.toFixed(1)}h learn</div>
+      <div class="pill work">${workH.toFixed(1)}h work</div>`;
+    col.appendChild(summary);
+
+    const editBtn = document.createElement("button");
+    editBtn.className = "btn small";
+    editBtn.style.marginTop = "8px";
+    editBtn.textContent = "Edit";
+    editBtn.addEventListener("click", ()=> openDayEditor(i));
+    col.appendChild(editBtn);
+
+    grid.appendChild(col);
+  });
+}
+
+let editingDayIndex = null;
+function openDayEditor(i){
+  editingDayIndex = i;
+  document.getElementById("dayEditorCard").style.display = "block";
+  document.getElementById("dayEditorTitle").textContent = "Edit "+DAY_NAMES[i];
+  renderBlockRows();
+}
+document.getElementById("closeEditorBtn").addEventListener("click", ()=>{
+  document.getElementById("dayEditorCard").style.display = "none";
+  editingDayIndex = null;
+});
+
+function renderBlockRows(){
+  const week = DB.weeks[currentWeekKey];
+  const day = week.days[editingDayIndex];
+  const tbody = document.getElementById("blockRows");
+  tbody.innerHTML = "";
+  day.blocks.forEach((b, idx)=>{
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><input value="${escapeHtml(b.subject)}" data-f="subject"></td>
+      <td><input type="time" value="${b.start}" data-f="start"></td>
+      <td><input type="time" value="${b.end}" data-f="end"></td>
+      <td><select data-f="type">
+        <option value="learning" ${b.type==="learning"?"selected":""}>Learning</option>
+        <option value="work" ${b.type==="work"?"selected":""}>Work</option>
+        <option value="sleep" ${b.type==="sleep"?"selected":""}>Sleep</option>
+        <option value="other" ${b.type==="other"?"selected":""}>Other</option>
+      </select></td>
+      <td><input value="${escapeHtml(b.tag||"")}" data-f="tag" list="tagOptions" placeholder="e.g. Gemara"></td>
+      <td><button class="btn small danger" data-del>✕</button></td>
+    `;
+    tr.querySelectorAll("[data-f]").forEach(el=>{
+      el.addEventListener("change", ()=>{ b[el.dataset.f]=el.value; saveDB(DB); renderWeek(); });
+    });
+    tr.querySelector("[data-del]").addEventListener("click", ()=>{
+      day.blocks.splice(idx,1); saveDB(DB); renderBlockRows(); renderWeek();
+    });
+    tbody.appendChild(tr);
+  });
+}
+document.getElementById("addBlockBtn").addEventListener("click", ()=>{
+  const week = DB.weeks[currentWeekKey];
+  week.days[editingDayIndex].blocks.push({subject:"New block",start:"09:00",end:"10:00",type:"other",tag:""});
+  saveDB(DB); renderBlockRows(); renderWeek();
+});
+
+function escapeHtml(s){ return (s||"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+function renderTemplateSelect(){
+  const sel = document.getElementById("templateSelect");
+  const cur = sel.value;
+  sel.innerHTML = Object.keys(DB.templates).map(t=>`<option value="${t}">${t}</option>`).join("");
+  if(cur && DB.templates[cur]) sel.value = cur;
+  renderTemplateRows();
+}
+document.getElementById("templateSelect").addEventListener("change", renderTemplateRows);
+
+function renderTemplateRows(){
+  const name = document.getElementById("templateSelect").value;
+  const blocks = DB.templates[name] || [];
+  const tbody = document.getElementById("templateRows");
+  tbody.innerHTML = "";
+  blocks.forEach((b, idx)=>{
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><input value="${escapeHtml(b.subject)}" data-f="subject"></td>
+      <td><input type="time" value="${b.start}" data-f="start"></td>
+      <td><input type="time" value="${b.end}" data-f="end"></td>
+      <td><select data-f="type">
+        <option value="learning" ${b.type==="learning"?"selected":""}>Learning</option>
+        <option value="work" ${b.type==="work"?"selected":""}>Work</option>
+        <option value="sleep" ${b.type==="sleep"?"selected":""}>Sleep</option>
+        <option value="other" ${b.type==="other"?"selected":""}>Other</option>
+      </select></td>
+      <td><input value="${escapeHtml(b.tag||"")}" data-f="tag" list="tagOptions"></td>
+      <td><button class="btn small danger" data-del>✕</button></td>
+    `;
+    tr.querySelectorAll("[data-f]").forEach(el=>{
+      el.addEventListener("change", ()=>{ b[el.dataset.f]=el.value; saveDB(DB); });
+    });
+    tr.querySelector("[data-del]").addEventListener("click", ()=>{
+      blocks.splice(idx,1); saveDB(DB); renderTemplateRows();
+    });
+    tbody.appendChild(tr);
+  });
+}
+document.getElementById("addTemplateBlockBtn").addEventListener("click", ()=>{
+  const name = document.getElementById("templateSelect").value;
+  DB.templates[name].push({subject:"New block",start:"09:00",end:"10:00",type:"other",tag:""});
+  saveDB(DB); renderTemplateRows();
+});
+document.getElementById("newTemplateBtn").addEventListener("click", ()=>{
+  const name = prompt("New template name:");
+  if(!name) return;
+  if(DB.templates[name]) return toast("Name already exists");
+  DB.templates[name] = [];
+  saveDB(DB); renderTemplateSelect();
+  document.getElementById("templateSelect").value = name;
+  renderTemplateRows();
+});
+document.getElementById("deleteTemplateBtn").addEventListener("click", ()=>{
+  const name = document.getElementById("templateSelect").value;
+  if(!name) return;
+  if(!confirm(`Delete template "${name}"?`)) return;
+  delete DB.templates[name];
+  saveDB(DB); renderTemplateSelect();
+});
+document.getElementById("duplicateTemplateBtn").addEventListener("click", ()=>{
+  const name = document.getElementById("templateSelect").value;
+  if(!name) return toast("Select a template first");
+  let newName = prompt("Name for the duplicate:", name + " copy");
+  if(!newName) return;
+  newName = newName.trim();
+  if(!newName) return;
+  if(DB.templates[newName]) return toast("Name already exists");
+  DB.templates[newName] = JSON.parse(JSON.stringify(DB.templates[name]));
+  saveDB(DB); renderTemplateSelect();
+  document.getElementById("templateSelect").value = newName;
+  renderTemplateRows();
+  toast(`Duplicated "${name}" as "${newName}"`);
+});
+
+function renderDashboard(){
+  const range = document.getElementById("dashRange").value;
+  let weekKeys = range === "week" ? (currentWeekKey ? [currentWeekKey] : []) : Object.keys(DB.weeks);
+  let learning=0, work=0, other=0, sleep=0;
+  const tagTotals = {};
+  const dayRows = [];
+  weekKeys.forEach(wk=>{
+    const week = DB.weeks[wk];
+    week.days.forEach((day, i)=>{
+      let dl=0, dw=0;
+      day.blocks.forEach(b=>{
+        const h = durationHrs(b.start,b.end);
+        if(b.type==="learning"){ learning+=h; dl+=h; const tag=b.tag||"Other Learning"; tagTotals[tag]=(tagTotals[tag]||0)+h; }
+        else if(b.type==="work"){ work+=h; dw+=h; }
+        else if(b.type==="sleep"){ sleep+=h; }
+        else other+=h;
+      });
+      dayRows.push({label: (range==="all"? wk+" ":"") + DAY_NAMES[i], template: day.templateName||"(blank)", learn: dl, work: dw});
+    });
+  });
+  document.getElementById("statLearning").textContent = learning.toFixed(1)+"h";
+  document.getElementById("statWork").textContent = work.toFixed(1)+"h";
+  document.getElementById("statOther").textContent = other.toFixed(1)+"h";
+  document.getElementById("statSleep").textContent = sleep.toFixed(1)+"h";
+
+  const maxTag = Math.max(1, ...Object.values(tagTotals));
+  const bd = document.getElementById("learningBreakdown");
+  bd.innerHTML = Object.entries(tagTotals).sort((a,b)=>b[1]-a[1]).map(([tag,h])=>`
+    <div class="tag-row">
+      <span>${tag}</span>
+      <div class="bar-wrap"><div class="bar" style="width:${(h/maxTag*100).toFixed(0)}%"></div></div>
+      <span>${h.toFixed(1)}h</span>
+    </div>`).join("") || '<p class="muted">No learning blocks yet.</p>';
+
+  document.getElementById("dayBreakdown").innerHTML = dayRows.map(r=>`
+    <tr><td>${r.label}</td><td class="muted">${r.template}</td><td>${r.learn.toFixed(1)}h</td><td>${r.work.toFixed(1)}h</td></tr>
+  `).join("");
+
+  renderCategoryMatrix();
+}
+document.getElementById("dashRange").addEventListener("change", renderDashboard);
+
+function renderCategoryMatrix(){
+  const header = document.getElementById("categoryMatrixHeader");
+  const body = document.getElementById("categoryMatrixBody");
+  const footer = document.getElementById("categoryMatrixFooter");
+
+  if(!currentWeekKey || !DB.weeks[currentWeekKey]){
+    header.innerHTML = "";
+    body.innerHTML = '<tr><td class="muted">Load a week to see the daily/weekly category breakdown.</td></tr>';
+    footer.innerHTML = "";
+    return;
+  }
+  const week = DB.weeks[currentWeekKey];
+
+  const categories = [...TAG_LIST];
+  week.days.forEach(day=>{
+    day.blocks.forEach(b=>{
+      if(b.type!=="learning") return;
+      const tag = b.tag || "Other Learning";
+      if(!categories.includes(tag)) categories.push(tag);
+    });
+  });
+
+  const matrix = {};
+  categories.forEach(c=> matrix[c] = new Array(7).fill(0));
+  week.days.forEach((day, i)=>{
+    day.blocks.forEach(b=>{
+      if(b.type!=="learning") return;
+      const tag = b.tag || "Other Learning";
+      matrix[tag][i] += durationHrs(b.start,b.end);
+    });
+  });
+
+  header.innerHTML = `<th>Category</th><th style="text-align:center;">Target</th>` +
+    DAY_NAMES.map(d=>`<th style="text-align:center;">${d.slice(0,3)}</th>`).join("") +
+    `<th style="text-align:center;">Week Total</th>`;
+
+  body.innerHTML = categories.map(cat=>{
+    const rowTotal = matrix[cat].reduce((a,b)=>a+b,0);
+    const t = TAG_TARGETS[cat];
+    const targetLabel = t ? `${t.min}m/${t.freq==="daily"?"day":"wk"}` : '<span class="muted">—</span>';
+    const dayCells = matrix[cat].map(h=>{
+      const mins = Math.round(h*60);
+      let cls = "";
+      let label = h>0 ? h.toFixed(1)+"h" : '<span class="muted">—</span>';
+      if(t && t.freq==="daily"){
+        cls = mins >= t.min ? "cell-ok" : "cell-under";
+      } else if(t && t.freq==="weekly"){
+        cls = "cell-na";
+      }
+      return `<td style="text-align:center;" class="${cls}">${label}</td>`;
+    }).join("");
+    let totalCls = "";
+    if(t && t.freq==="weekly"){
+      totalCls = Math.round(rowTotal*60) >= t.min ? "cell-ok" : "cell-under";
+    }
+    return `<tr><td>${cat}</td><td style="text-align:center;" class="muted">${targetLabel}</td>` +
+      dayCells +
+      `<td style="text-align:center;font-weight:600;" class="${totalCls}">${rowTotal.toFixed(1)}h</td></tr>`;
+  }).join("") || '<tr><td class="muted">No learning blocks tagged yet.</td></tr>';
+
+  const dayTotals = new Array(7).fill(0);
+  categories.forEach(cat=> matrix[cat].forEach((h,i)=> dayTotals[i]+=h));
+  const grandTotal = dayTotals.reduce((a,b)=>a+b,0);
+  footer.innerHTML = `<td>Daily Total</td><td></td>` +
+    dayTotals.map(h=>`<td style="text-align:center;">${h.toFixed(1)}h</td>`).join("") +
+    `<td style="text-align:center;">${grandTotal.toFixed(1)}h</td>`;
+}
+
+function renderSettings(){
+  document.getElementById("clientIdInput").value = DB.settings.clientId || "";
+  document.getElementById("calNameInput").value = DB.settings.calendarName || "Schedule";
+}
+document.getElementById("saveSettingsBtn").addEventListener("click", ()=>{
+  DB.settings.clientId = document.getElementById("clientIdInput").value.trim();
+  DB.settings.calendarName = document.getElementById("calNameInput").value.trim() || "Schedule";
+  saveDB(DB);
+  toast("Settings saved");
+});
+
+let tokenClient = null;
+let accessToken = null;
+
+document.getElementById("connectGoogleBtn").addEventListener("click", ()=>{
+  if(!DB.settings.clientId){ toast("Save your Client ID first"); return; }
+  if(!window.google){ toast("Google library still loading, try again in a moment"); return; }
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: DB.settings.clientId,
+    scope: "https://www.googleapis.com/auth/calendar",
+    callback: (resp)=>{
+      if(resp.error){ toast("Auth failed: "+resp.error); return; }
+      accessToken = resp.access_token;
+      document.getElementById("connectStatus").textContent = "Connected ✓";
+      toast("Connected to Google");
+    }
+  });
+  tokenClient.requestAccessToken();
+});
+
+async function getCalendarId(){
+  const res = await fetch("https://www.googleapis.com/calendar/v3/users/me/calendarList", {
+    headers: { Authorization: "Bearer "+accessToken }
+  });
+  if(!res.ok){
+    const err = await res.json().catch(()=>({}));
+    throw new Error(`Couldn't read your calendar list (${res.status}): ${err.error?.message || res.statusText}`);
+  }
+  const data = await res.json();
+  const match = (data.items||[]).find(c => c.summary === DB.settings.calendarName);
+  if(!match){
+    throw new Error(`No calendar named "${DB.settings.calendarName}" found in your Google account — check the exact name in Settings (it's case-sensitive).`);
+  }
+  return match.id;
+}
+
+document.getElementById("syncBtn").addEventListener("click", async ()=>{
+  if(!currentWeekKey) return toast("Load a week first");
+  if(!accessToken){
+    toast("Connect your Google account in Settings first");
+    return;
+  }
+  const statusEl = document.getElementById("syncStatus");
+  statusEl.textContent = "Syncing...";
+  try{
+    const calId = await getCalendarId();
+    const week = DB.weeks[currentWeekKey];
+    const startDate = new Date(currentWeekKey+"T00:00:00");
+    let count = 0, failed = 0, firstError = "";
+    for(let i=0;i<7;i++){
+      const day = week.days[i];
+      const d = new Date(startDate); d.setDate(startDate.getDate()+i);
+      const dateStr = d.toISOString().slice(0,10);
+      for(const b of day.blocks){
+        try{
+          await upsertEvent(calId, dateStr, b);
+          count++;
+        }catch(err){
+          failed++;
+          if(!firstError) firstError = err.message;
+          console.error(err);
+        }
+      }
+    }
+    if(failed === 0){
+      statusEl.textContent = `Synced ${count} events ✓`;
+      toast("Calendar sync complete");
+    }else{
+      statusEl.textContent = `Synced ${count}, failed ${failed}: ${firstError}`;
+      toast(`${failed} event(s) failed — see status message`);
+    }
+  }catch(e){
+    console.error(e);
+    statusEl.textContent = `Sync failed: ${e.message}`;
+  }
+});
+
+async function upsertEvent(calId, dateStr, block){
+  const crossesMidnight = timeToMin(block.end) <= timeToMin(block.start);
+  const startISO = `${dateStr}T${block.start}:00`;
+  let endDateStr = dateStr;
+  if(crossesMidnight){
+    const nd = new Date(dateStr+"T00:00:00"); nd.setDate(nd.getDate()+1);
+    endDateStr = nd.toISOString().slice(0,10);
+  }
+  const endISO = `${endDateStr}T${block.end}:00`;
+  const privateKey = `dayflow-${dateStr}-${block.start}-${block.subject}`.slice(0,300);
+
+  const searchRes = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events?privateExtendedProperty=dfkey%3D${encodeURIComponent(privateKey)}`, {
+    headers: { Authorization: "Bearer "+accessToken }
+  });
+  if(!searchRes.ok){
+    const err = await searchRes.json().catch(()=>({}));
+    throw new Error(`Lookup failed (${searchRes.status}): ${err.error?.message || searchRes.statusText}`);
+  }
+  const searchData = await searchRes.json();
+  const existing = (searchData.items||[])[0];
+
+  const body = {
+    summary: block.subject,
+    start: { dateTime: startISO },
+    end: { dateTime: endISO },
+    extendedProperties: { private: { dfkey: privateKey, dftype: block.type||"", dftag: block.tag||"" } }
+  };
+
+  const url = existing
+    ? `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events/${existing.id}`
+    : `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events`;
+  const saveRes = await fetch(url, {
+    method: existing ? "PATCH" : "POST",
+    headers: { Authorization: "Bearer "+accessToken, "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if(!saveRes.ok){
+    const err = await saveRes.json().catch(()=>({}));
+    throw new Error(`Save failed (${saveRes.status}): ${err.error?.message || saveRes.statusText}`);
+  }
+}
+
+document.getElementById("exportDataBtn").addEventListener("click", ()=>{
+  const blob = new Blob([JSON.stringify(DB, null, 2)], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "dayflow-backup.json";
+  a.click();
+});
+document.getElementById("importDataBtn").addEventListener("click", ()=> document.getElementById("importFile").click());
+document.getElementById("importFile").addEventListener("change", (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    try{
+      DB = JSON.parse(reader.result);
+      saveDB(DB);
+      toast("Data imported");
+      renderWeek(); renderTemplateSelect(); renderDashboard();
+    }catch(err){ toast("Invalid file"); }
+  };
+  reader.readAsText(file);
+});
+
+renderWeek();
+</script>
+</body>
+</html>
